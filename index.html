@@ -624,123 +624,122 @@ $('how').innerHTML = CFG.reach.map((r,i)=>'<div class="card rv d' + i + '"><div 
    (no download / no copyright). Optional: set musicUrl in Code.gs for a real mp3.
    ========================================================= */
 const Music = (function(){
-  let ctx=null, master=null, comp=null, revSend=null, drumBus=null, noiseBuf=null, lfoGain=null, timer=null, audioEl=null;
-  let wantOn=false, started=false, t0=0, mi=0, mLoop=0, ti=0, di=0, lastF=0, lastEnd=0;
-  const SA = 293.66, MATRA = 0.36, BEAT = MATRA * 2;
-  const R = [5/6, 1, 9/8, 5/4, 3/2, 5/3, 2, 9/4, 5/2];   // Dha(low) Sa Re Ga Pa Dha Sa' Re' Ga'
-  const PA = [[1,1],[2,1],[3,2],[4,1],[3,.5],[2,.5],[3,1],[1,3],[-1,2]];
-  const PB = [[3,1],[4,1],[5,2],[6,2],[5,1],[4,1],[3,2],[4,1],[3,.5],[2,.5],[1,3],[-1,1]];
-  const PC = [[4,1],[5,1],[6,1],[7,1],[8,2],[7,1],[6,1],[5,2],[4,1],[5,1],[4,1],[3,1],[2,1],[3,1],[1,3],[-1,1]];
-  const PD = [[0,1],[1,1],[2,1],[3,1],[2,1],[1,1],[0,2],[1,4],[-1,4]];
-  const seq = []; let L = 0;
-  [PA,PB,PA,PC,PD,PB,PC,PD].forEach(p => p.forEach(n => { seq.push({d:n[0], b:n[1], s:L}); L += n[1]; }));
+  let ctx=null, master=null, comp=null, revSend=null, bus=null, noiseBuf=null, timer=null, audioEl=null;
+  let wantOn=false, started=false, t0=0, step=0;
+  // GenZ chill beat: 100 BPM, 16th-note grid, 4-bar loop (64 steps)
+  const STEP = 60/100/4;
+  const CH = [
+    {root:110.00, tones:[220.00,261.63,329.63,392.00]}, // Am7
+    {root:87.31,  tones:[174.61,220.00,261.63,329.63]}, // Fmaj7
+    {root:130.81, tones:[261.63,329.63,392.00,493.88]}, // Cmaj7
+    {root:98.00,  tones:[146.83,196.00,246.94,293.66]}  // G
+  ];
+  const MEL = [
+    [0,659.25],[3,587.33],[6,523.25],[8,659.25],[12,880.00],[15,783.99],
+    [16,523.25],[19,659.25],[22,587.33],[24,523.25],[28,440.00],[31,523.25],
+    [32,783.99],[35,659.25],[38,587.33],[40,523.25],[44,659.25],[47,587.33],
+    [48,392.00],[51,493.88],[54,587.33],[56,659.25],[60,587.33],[63,493.88]
+  ];
+  const MELAT = []; MEL.forEach(([i,f]) => MELAT[i] = f);
 
   function build(){
     const AC = window.AudioContext || window.webkitAudioContext;
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = 0.0001;
-    comp = ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4;
+    master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.exponentialRampToValueAtTime(0.9, ctx.currentTime + 3);
+    comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4;
     master.connect(comp); comp.connect(ctx.destination);
-    // reverb
-    const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate);
-    for(let c=0;c<2;c++){ const d = ir.getChannelData(c); for(let i=0;i<len;i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 2.8); }
+    // room reverb
+    const len = Math.floor(ctx.sampleRate * 2.2), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for(let c=0;c<2;c++){ const d = ir.getChannelData(c); for(let i=0;i<len;i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 3); }
     const conv = ctx.createConvolver(); conv.buffer = ir;
-    revSend = ctx.createGain(); revSend.gain.value = 0.55;
-    const revOut = ctx.createGain(); revOut.gain.value = 0.5;
+    revSend = ctx.createGain(); revSend.gain.value = 0.5;
+    const revOut = ctx.createGain(); revOut.gain.value = 0.45;
     revSend.connect(conv); conv.connect(revOut); revOut.connect(master);
-    // drums bus (fades in slowly)
-    drumBus = ctx.createGain(); drumBus.gain.value = 0; drumBus.connect(master);
-    // noise
+    bus = ctx.createGain(); bus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const nd = noiseBuf.getChannelData(0); for(let i=0;i<nd.length;i++) nd[i] = Math.random()*2-1;
-    // vibrato LFO
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 5.3;
-    lfoGain = ctx.createGain(); lfoGain.gain.value = 9;
-    lfo.connect(lfoGain); lfo.start();
     t0 = ctx.currentTime + 0.2;
-    master.gain.setValueAtTime(0.0001, ctx.currentTime);
-    master.gain.exponentialRampToValueAtTime(0.9, ctx.currentTime + 4);
-    drumBus.gain.setValueAtTime(0, t0);
-    drumBus.gain.linearRampToValueAtTime(1, t0 + 16);
     timer = setInterval(pump, 120); pump();
   }
-  function out(node, wet){ node.connect(master); if(wet){ const s = ctx.createGain(); s.gain.value = wet; node.connect(s); s.connect(revSend); } }
-  function lead(n, st){
-    const f = SA * R[n.d], dur = n.b * BEAT;
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
-    o1.type = 'sawtooth'; o2.type = 'sawtooth'; o2.detune.value = 9;
-    const glide = lastF && (st - lastEnd) < 0.06;
-    [o1,o2].forEach(o => {
-      if(glide){ o.frequency.setValueAtTime(lastF, st); o.frequency.exponentialRampToValueAtTime(f, st + 0.09); }
-      else o.frequency.setValueAtTime(f, st);
-      lfoGain.connect(o.detune);
-    });
-    const g = ctx.createGain(), lp = ctx.createBiquadFilter(), pk = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.7;
-    pk.type = 'peaking'; pk.frequency.value = 1250; pk.gain.value = 9; pk.Q.value = 1.6;
-    g.gain.setValueAtTime(0.0001, st);
-    g.gain.linearRampToValueAtTime(0.15, st + 0.07);
-    g.gain.setTargetAtTime(0.11, st + 0.08, 0.3);
-    g.gain.setTargetAtTime(0.0001, st + dur - 0.05, 0.07);
-    o1.connect(g); o2.connect(g); g.connect(lp); lp.connect(pk);
-    out(pk, 0.7);
-    o1.start(st); o2.start(st); o1.stop(st + dur + 0.5); o2.stop(st + dur + 0.5);
-    lastF = f; lastEnd = st + dur;
+  function out(node, wet){
+    node.connect(bus);
+    if(wet){ const s = ctx.createGain(); s.gain.value = wet; node.connect(s); s.connect(revSend); }
   }
-  function pluck(i, st){
-    const f = [110.1, 146.83, 146.83, 73.42][i];
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
-    o1.type = 'sawtooth'; o2.type = 'sawtooth'; o1.frequency.value = f; o2.frequency.value = f * 1.004;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 3;
-    lp.frequency.setValueAtTime(2300, st); lp.frequency.exponentialRampToValueAtTime(450, st + 1.5);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(0.07, st + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, st + 3.3);
-    o1.connect(lp); o2.connect(lp); lp.connect(g); out(g, 0.5);
-    o1.start(st); o2.start(st); o1.stop(st + 3.4); o2.stop(st + 3.4);
+  // 808-style kick
+  function kick(st, a){
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(140, st); o.frequency.exponentialRampToValueAtTime(42, st + 0.12);
+    g.gain.setValueAtTime(a, st); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.4);
+    o.connect(g); out(g, 0); o.start(st); o.stop(st + 0.45);
   }
-  function bass(st, a){
-    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
-    o.frequency.setValueAtTime(150, st); o.frequency.exponentialRampToValueAtTime(58, st + 0.17);
-    g.gain.setValueAtTime(a * 0.6, st); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.38);
-    o.connect(g); g.connect(drumBus); o.start(st); o.stop(st + 0.4);
-  }
-  function tap(st, a, f){
-    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
-    o.frequency.setValueAtTime(f, st); o.frequency.exponentialRampToValueAtTime(f * 0.9, st + 0.1);
-    g.gain.setValueAtTime(a * 0.28, st); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.14);
-    o.connect(g); g.connect(drumBus); o.start(st); o.stop(st + 0.16);
-    noiseHit(st, a * 0.16, 2200, 'bandpass', 0.04);
-  }
-  function noiseHit(st, a, freq, type, dur){
+  // noise hits: snare, hats
+  function noise(st, a, type, freq, dur, wet){
     const s = ctx.createBufferSource(); s.buffer = noiseBuf;
-    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = 1.2;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = 0.9;
     const g = ctx.createGain(); g.gain.setValueAtTime(a, st); g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
-    s.connect(f); f.connect(g); g.connect(drumBus); s.start(st, Math.random() * 0.5, dur + 0.02);
+    s.connect(f); f.connect(g); out(g, wet);
+    s.start(st, Math.random() * 0.5, dur + 0.02);
   }
-  function drum(k, st){
-    // keherwa (8 matras): Dha Ge Na Ti Na Ka Dhi Na
-    if(k === 0){ bass(st, 1); tap(st, .3, 600); }
-    else if(k === 1) bass(st, .5);
-    else if(k === 2) tap(st, .6, 620);
-    else if(k === 3) tap(st, .3, 520);
-    else if(k === 4) tap(st, .6, 600);
-    else if(k === 5) tap(st, .35, 450);
-    else if(k === 6){ bass(st, .8); tap(st, .3, 560); }
-    else tap(st, .5, 640);
-    noiseHit(st, k % 2 ? 0.02 : 0.045, 7000, 'highpass', 0.05);   // shaker
+  function snare(st){
+    noise(st, 0.22, 'bandpass', 1900, 0.18, 0.25);
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = 190;
+    g.gain.setValueAtTime(0.12, st); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.08);
+    o.connect(g); out(g, 0); o.start(st); o.stop(st + 0.1);
+  }
+  // sub bass
+  function sub(st, f, a, dur){
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(a, st + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+    o.connect(g); out(g, 0); o.start(st); o.stop(st + dur + 0.05);
+  }
+  // soft Rhodes-like chord
+  function keys(st, tones, dur){
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1900; lp.Q.value = 0.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(0.9, st + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+    lp.connect(g); out(g, 0.45);
+    tones.forEach((f, i) => {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = (i - 1.5) * 5;
+      const og = ctx.createGain(); og.gain.value = 0.035;
+      o.connect(og); og.connect(lp); o.start(st); o.stop(st + dur + 0.05);
+    });
+  }
+  // glassy bell lead
+  function bell(st, f){
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 2.76;
+    g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(0.1, st + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, st + 0.9);
+    g2.gain.setValueAtTime(0.03, st); g2.gain.exponentialRampToValueAtTime(0.0001, st + 0.3);
+    o.connect(g); o2.connect(g2); g2.connect(g); out(g, 0.6);
+    o.start(st); o2.start(st); o.stop(st + 1); o2.stop(st + 0.35);
+  }
+  function hit(i, st){
+    const s = i & 15, bar = i >> 4, ch = CH[bar];
+    if(s === 0 || s === 10) kick(st, s === 0 ? 0.9 : 0.6);
+    if(s === 4 || s === 12) snare(st);
+    noise(st, s % 2 ? 0.03 : 0.06, 'highpass', 8500, 0.05, 0);      // closed hats
+    if(s === 14) noise(st, 0.1, 'highpass', 7000, 0.22, 0.05);      // open hat
+    if(s === 0) sub(st, ch.root, 0.5, 0.9);
+    if(s === 10) sub(st, ch.root, 0.35, 0.4);
+    if(s === 0) keys(st, ch.tones, 2.4);
+    if(s === 10) keys(st, ch.tones, 0.8);
+    if(MELAT[i]) bell(st, MELAT[i]);
   }
   function pump(){
     if(!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime, ahead = now + 0.6;
     for(;;){
-      const n = seq[mi], st = t0 + (mLoop * L + n.s) * BEAT;
+      const st = t0 + step * STEP;
       if(st > ahead) break;
-      if(n.d >= 0 && st >= now - 0.05) lead(n, st);
-      mi++; if(mi >= seq.length){ mi = 0; mLoop++; }
+      if(st >= now - 0.05) hit(step % 64, st);
+      step++;
     }
-    for(;;){ const st = t0 + di * MATRA; if(st > ahead) break; if(st >= now - 0.05) drum(di % 8, st); di++; }
-    for(;;){ const st = t0 + ti * 0.45;  if(st > ahead) break; if(st >= now - 0.05) pluck(ti % 4, st); ti++; }
   }
   function ui(){ const b = $('musicBtn'); b.classList.add('show'); b.classList.toggle('on', wantOn); }
   function start(){

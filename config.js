@@ -30,7 +30,7 @@ const CFG = {
       "time": "04:00 PM onwards",
       "startH": 16,
       "hours": 4,
-      "desc": "Henna on the hands, happiness in the heart. Music, dance and loads of masti."
+      "desc": "Hathon mein mehandi, dil mein khushi. sangit, nach-gaana aur dher sari masti"
     },
     {
       "icon": "🪔",
@@ -40,7 +40,7 @@ const CFG = {
       "time": "04:00 PM",
       "startH": 16,
       "hours": 2,
-      "desc": "We begin with the blessings of Vighnaharta Shri Ganesh ji for an auspicious start."
+      "desc": "Hum ek shubh shuruaat ke liye vighnaharta shri ganesh ji ke ashirwad se aarambh karte han."
     },
     {
       "icon": "💛",
@@ -50,7 +50,7 @@ const CFG = {
       "time": "08:00 PM onwards",
       "startH": 20,
       "hours": 3,
-      "desc": "Yellow vibes, haldi ki khushboo and lots of fun. Come dressed in yellow!"
+      "desc": "Peele rang ka mahaul, haldi ki mahak aur dher sari masti. peele kapde pahankar aayen!"
     },
     {
       "icon": "👑",
@@ -61,7 +61,7 @@ const CFG = {
       "startH": 22,
       "hours": 4,
       "big": true,
-      "desc": "Seven pheras, seven vachans and a brand new beginning. Your blessings are our biggest gift."
+      "desc": "Saat fere, saat vachan aur ek nai shuruaat. aapka ashirwad hi hamara sabse bada uphaar hai."
     }
   ],
   "venue": {
@@ -73,17 +73,17 @@ const CFG = {
     {
       "icon": "🚗",
       "mode": "By Road",
-      "text": "Tap \"Open in Google Maps\" and follow the route straight to the venue."
+      "text": "Google Maps par tap karen aur sidhe venue tak jaane ke liye raste ka palan karen."
     },
     {
       "icon": "🚆",
       "mode": "By Train",
-      "text": "Get down at the nearest railway station, then take an auto or cab to the venue."
+      "text": "Sabse nazdiki railway station par utren, phir wahan se venue tak jaane ke liye auto ya cab le len."
     },
     {
       "icon": "✈️",
       "mode": "By Air",
-      "text": "Fly to the nearest airport and take a taxi to the venue."
+      "text": "Sabse nazdiki hawai adde tak udaan bharen aur wahan se karyakram sthal tak taxi len."
     }
   ],
   "phone": "9279711246",
